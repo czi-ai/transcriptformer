@@ -23,7 +23,8 @@ def change_embedding_layer(
         torch.nn.Module: The model with the new embedding layer.
     """
     if special_tokens is None:
-        special_tokens = SPECIAL_TOKENS
+        config_special_tokens = getattr(getattr(model, "data_config", None), "special_tokens", None)
+        special_tokens = list(config_special_tokens) if config_special_tokens else SPECIAL_TOKENS
 
     old_special_tokens = [i for i in special_tokens if i in model.gene_vocab.vocab_dict]
 
@@ -46,7 +47,10 @@ def change_embedding_layer(
 
     # Concatenate the old special token embeddings with the new embeddings
     new_embedding_matrix = torch.cat(
-        [old_special_token_embeddings, torch.Tensor(new_embedding_matrix).to(device)],
+        [
+            old_special_token_embeddings,
+            torch.as_tensor(new_embedding_matrix, dtype=old_special_token_embeddings.dtype, device=device),
+        ],
         dim=0,
     )
 
@@ -56,24 +60,34 @@ def change_embedding_layer(
     # Update the gene_vocab with the special tokens
     gene_vocab.update({token: idx for idx, token in enumerate(old_special_tokens)})
 
+    pad_token = getattr(getattr(model, "data_config", None), "gene_pad_token", "[PAD]")
+    new_pad_idx = gene_vocab[pad_token]
+
     # Create a new embedding layer
+    old_weight = model.gene_embeddings.embedding.weight
     new_embedding = torch.nn.Embedding(
         len(gene_vocab),
         new_embedding_matrix.shape[1],
-        padding_idx=model.gene_vocab.pad_idx,
+        padding_idx=new_pad_idx,
     )
 
     # Set device to be the same as the model's embedding layer
-    new_embedding = new_embedding.to(model.gene_embeddings.embedding.weight.device)
+    new_embedding = new_embedding.to(device=old_weight.device, dtype=old_weight.dtype)
 
     # Assign the weights to the new embedding layer, from gene_vocab
     new_embedding.weight.data.copy_(new_embedding_matrix)
+    new_embedding.weight.requires_grad = old_weight.requires_grad
 
     # Replace the old embedding layer with the new one
     model.gene_embeddings.embedding = new_embedding
 
     # Update the gene_vocab
     model.gene_vocab.vocab_dict = gene_vocab
+    model.gene_vocab.vocab_size = len(gene_vocab)
+    model.gene_vocab.pad_idx = new_pad_idx
+    model.gene_vocab.start_idx = gene_vocab.get("[START]")
+    model.gene_vocab.end_idx = gene_vocab.get("[END]")
+    model.gene_vocab.cell_idx = gene_vocab.get("[CELL]")
     model.gene_vocab.embedding_matrix = new_embedding_matrix
 
     return model, gene_vocab
