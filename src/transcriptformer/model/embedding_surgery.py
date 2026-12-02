@@ -74,6 +74,9 @@ def change_embedding_layer(
 
     # Update the gene_vocab
     model.gene_vocab.vocab_dict = gene_vocab
+    model.gene_vocab.pad_idx = gene_vocab["[PAD]"]
+    model.gene_vocab.start_idx = gene_vocab["[START]"]
+    model.gene_vocab.end_idx = gene_vocab["[END]"]
     model.gene_vocab.embedding_matrix = new_embedding_matrix
 
     return model, gene_vocab
