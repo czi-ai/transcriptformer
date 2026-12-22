@@ -65,7 +65,7 @@ uv pip install -e .
 ### Requirements
 
 Transcriptformer has the following core dependencies:
-- PyTorch (<=2.5.1, as 2.6.0+ may cause pickle errors)
+- PyTorch (pinned in `pyproject.toml`)
 - PyTorch Lightning
 - anndata
 - scanpy
@@ -75,6 +75,8 @@ Transcriptformer has the following core dependencies:
 - hydra-core
 
 See the `pyproject.toml` file for the complete list of dependencies.
+
+Inference uses `torch.compile` by default, which builds small C extensions at run time. This needs a C compiler and the Python development headers (for example `sudo apt install build-essential python3-dev` on Debian/Ubuntu). If they are not available, pass `--disable-compile-block-mask`; inference then runs without compilation and is much slower.
 
 ### Hardware Requirements
 - GPU (A100 40GB recommended) for efficient inference and embedding extraction.

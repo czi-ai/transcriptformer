@@ -62,7 +62,9 @@ import argparse
 import json
 import logging
 import os
+import shutil
 import sys
+import sysconfig
 import warnings
 
 import torch
@@ -284,6 +286,35 @@ def setup_download_data_parser(subparsers):
     )
 
 
+def check_compile_prerequisites():
+    """Warn when the toolchain needed by `torch.compile` is not available.
+
+    The compiled attention path builds small C extensions at run time. That needs a C
+    compiler and the Python development headers (`Python.h`). Without them inference
+    fails inside PyTorch with a long compiler traceback that does not name the cause.
+
+    Returns
+    -------
+    list[str]
+        Human-readable descriptions of the missing prerequisites (empty when all are present).
+    """
+    missing = []
+    include_dir = sysconfig.get_paths().get("include")
+    if not include_dir or not os.path.isfile(os.path.join(include_dir, "Python.h")):
+        missing.append(f"Python development headers (Python.h not found in {include_dir})")
+    if not any(shutil.which(cc) for cc in ("cc", "gcc", "clang")):
+        missing.append("a C compiler (cc, gcc or clang) on PATH")
+
+    if missing:
+        logging.warning(
+            "torch.compile prerequisites are missing: %s. Inference will probably fail with a compiler error. "
+            "Install the Python development headers (e.g. `apt install python3-dev` or `dnf install python3-devel`) "
+            "and a C compiler, or pass --disable-compile-block-mask to run without compilation (much slower).",
+            "; ".join(missing),
+        )
+    return missing
+
+
 def run_inference_cli(args):
     """Run inference using command line arguments."""
     # Only print logo if not in distributed mode (avoids duplicates)
@@ -323,6 +354,8 @@ def run_inference_cli(args):
     cfg.model.data_config.filter_to_vocabs = args.filter_to_vocabs
     cfg.model.data_config.n_data_workers = args.n_data_workers
     cfg.model.model_config.compile_block_mask = not args.disable_compile_block_mask
+    if cfg.model.model_config.compile_block_mask:
+        check_compile_prerequisites()
 
     # Add pretrained embedding if specified
     if args.pretrained_embedding:
