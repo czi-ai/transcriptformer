@@ -6,6 +6,7 @@ from unittest import mock
 import pytest
 
 from transcriptformer.cli import (
+    check_compile_prerequisites,
     main,
     run_download_cli,
     setup_download_parser,
@@ -166,3 +167,28 @@ class TestCLIParsers:
             ],
             help="Model to download ('all' for all models and embeddings, 'all-embeddings' for just embeddings)",
         )
+
+
+class TestCompilePrerequisites:
+    """Tests for the torch.compile prerequisite check."""
+
+    def test_all_present(self, tmp_path, monkeypatch, caplog):
+        """No warning when Python.h and a compiler are available."""
+        (tmp_path / "Python.h").write_text("")
+        monkeypatch.setattr("transcriptformer.cli.sysconfig.get_paths", lambda: {"include": str(tmp_path)})
+        monkeypatch.setattr("transcriptformer.cli.shutil.which", lambda name: "/usr/bin/" + name)
+
+        assert check_compile_prerequisites() == []
+        assert "torch.compile prerequisites are missing" not in caplog.text
+
+    def test_missing_headers_and_compiler(self, tmp_path, monkeypatch, caplog):
+        """A warning names both missing prerequisites and the fallback flag."""
+        monkeypatch.setattr("transcriptformer.cli.sysconfig.get_paths", lambda: {"include": str(tmp_path)})
+        monkeypatch.setattr("transcriptformer.cli.shutil.which", lambda name: None)
+
+        with caplog.at_level("WARNING"):
+            missing = check_compile_prerequisites()
+
+        assert len(missing) == 2
+        assert "Python.h" in caplog.text
+        assert "--disable-compile-block-mask" in caplog.text
